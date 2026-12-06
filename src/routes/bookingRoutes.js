@@ -8,6 +8,7 @@ const {
   acceptJob,
   rejectJob,
   setBookingStatus,
+  updateDriverLocation,
   getAllBookings,
   getBookingById,
   addReview,
@@ -33,6 +34,7 @@ router.post("/:id/assign", protect, authorize("admin"), assignBooking);
 router.post("/:id/accept", protect, authorize("worker", "driver"), acceptJob);
 router.post("/:id/decline", protect, authorize("worker", "driver"), rejectJob);
 router.patch("/:id/status", protect, setBookingStatus);
+router.patch("/:id/location", protect, authorize("driver"), updateDriverLocation);
 router.get("/all", protect, authorize("admin"), getAllBookings);
 router.get("/:id", protect, getBookingById);
 router.post("/:id/reviews", protect, addReview);

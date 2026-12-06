@@ -22,6 +22,10 @@ function withEstimate(booking) {
       fee: booking.estimateFee,
       total: booking.estimateTotal,
     },
+    driverLocation:
+      booking.driverLat != null && booking.driverLng != null
+        ? { lat: booking.driverLat, lng: booking.driverLng, updatedAt: booking.driverLocationAt }
+        : null,
   };
 }
 
@@ -580,6 +584,46 @@ const setBookingStatus = async (req, res) => {
   }
 };
 
+// UPDATE DRIVER LOCATION (live tracking)
+const updateDriverLocation = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { lat, lng } = req.body;
+
+    if (typeof lat !== "number" || typeof lng !== "number" || Number.isNaN(lat) || Number.isNaN(lng)) {
+      return res.status(400).json({ message: "lat and lng must be numbers" });
+    }
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return res.status(400).json({ message: "lat/lng out of range" });
+    }
+
+    const booking = await prisma.booking.findUnique({ where: { id } });
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found" });
+    }
+
+    if (booking.driverId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized to update this booking's location" });
+    }
+    if (booking.status !== "Assigned" && booking.status !== "In_Progress") {
+      return res.status(400).json({ message: "Location updates are only allowed while the booking is active" });
+    }
+
+    const updated = await prisma.booking.update({
+      where: { id },
+      data: { driverLat: lat, driverLng: lng, driverLocationAt: new Date() },
+      include: bookingInclude,
+    });
+
+    res.status(200).json({
+      message: "Location updated",
+      booking: withEstimate(updated),
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
 // GET ALL BOOKINGS (ADMIN)
 const getAllBookings = async (req, res) => {
   try {
@@ -715,6 +759,7 @@ module.exports = {
   acceptJob,
   rejectJob,
   setBookingStatus,
+  updateDriverLocation,
   getAllBookings,
   addReview,
   getMyPartnerBookings,

@@ -147,6 +147,10 @@ model Booking {
   status       BookingStatus @default(Pending)
   reviewed     Boolean       @default(false)
 
+  driverLat       Float?
+  driverLng       Float?
+  driverLocationAt DateTime?
+
   inventory    InventoryLine[]
   items        Item[]
   workers      BookingWorker[]
