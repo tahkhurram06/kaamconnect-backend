@@ -1,0 +1,261 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  customer
+  worker
+  driver
+  admin
+}
+
+enum BookingStatus {
+  Pending
+  Confirmed
+  Assigned
+  In_Progress
+  Completed
+  Cancelled
+}
+
+enum ItemStage {
+  Not_Packed
+  Packed
+  Loaded
+  Delivered
+}
+
+enum DamageStatus {
+  Reported
+  Under_Review
+  Resolved
+  Rejected
+}
+
+enum VerificationStatus {
+  Not_Submitted
+  Pending_Review
+  Verified
+  Rejected
+}
+
+enum ComplaintStatus {
+  Open
+  In_Review
+  Resolved
+}
+
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  passwordHash  String
+  role          Role     @default(customer)
+  phone         String?
+  address       String?
+  gender        String?
+  blocked       Boolean  @default(false)
+  available     Boolean  @default(true)
+  joinedAt      DateTime @default(now())
+
+  resetTokenHash   String?
+  resetTokenExpiry DateTime?
+
+  vehicleType     String?
+  vehicleReg      String?
+  vehicleCapacity String?
+
+  savedAddresses SavedAddress[]
+  verification   Verification?
+
+  bookingsAsCustomer Booking[]       @relation("CustomerBookings")
+  bookingsAsDriver   Booking[]       @relation("DriverBookings")
+  workerOnBookings   BookingWorker[]
+  declinedBookings   BookingDecline[]
+
+  reviewsGiven Review[] @relation("ReviewFrom")
+  reviewsAbout Review[] @relation("ReviewTo")
+
+  notifications Notification[]
+  complaints    Complaint[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SavedAddress {
+  id      String @id @default(uuid())
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label   String
+  address String
+}
+
+model Verification {
+  id          String              @id @default(uuid())
+  userId      String              @unique
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      VerificationStatus  @default(Not_Submitted)
+  submittedAt DateTime?
+  note        String?
+
+  fullName    String?
+  cnic        String?
+  phone       String?
+  address     String?
+  licence     String?
+  vehicleReg  String?
+  vehicleType String?
+  selfie      String?
+  cnicFront   String?
+  cnicBack    String?
+  vehiclePhotos String[]
+}
+
+model Booking {
+  id           String        @id
+  customerId   String
+  customer     User          @relation("CustomerBookings", fields: [customerId], references: [id])
+  driverId     String?
+  driver       User?         @relation("DriverBookings", fields: [driverId], references: [id])
+
+  pickup       String
+  pickupFloor  Int           @default(0)
+  dropoff      String
+  dropFloor    Int           @default(0)
+  distanceKm   Float?
+  houseSize    String?
+  femaleOnly   Boolean       @default(false)
+  date         DateTime
+  time         String?
+
+  servicesIds  String[]
+  vehicle      String?
+  workersNeeded Int          @default(1)
+
+  estimateSubtotal Float?
+  estimateFee      Float?
+  estimateTotal    Float?
+  estimateLines    Json?
+
+  status       BookingStatus @default(Pending)
+  reviewed     Boolean       @default(false)
+
+  inventory    InventoryLine[]
+  items        Item[]
+  workers      BookingWorker[]
+  declined     BookingDecline[]
+  reviews      Review[]
+
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model InventoryLine {
+  id        String  @id @default(uuid())
+  bookingId String
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  name      String
+  category  String
+  qty       Int
+  fragile   Boolean @default(false)
+  units     String?
+  boxes     Int?
+}
+
+model BookingWorker {
+  bookingId String
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  workerId  String
+  worker    User    @relation(fields: [workerId], references: [id])
+
+  @@id([bookingId, workerId])
+}
+
+model BookingDecline {
+  bookingId String
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id])
+
+  @@id([bookingId, userId])
+}
+
+model Item {
+  id        String       @id
+  bookingId String
+  booking   Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  name      String
+  category  String
+  fragile   Boolean      @default(false)
+  stage     ItemStage    @default(Not_Packed)
+
+  damageStatus     DamageStatus?
+  damageNote       String?
+  damageBefore     String?
+  damageAfter      String?
+  damageReportedAt DateTime?
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  toId      String
+  to        User     @relation("ReviewTo", fields: [toId], references: [id])
+  fromId    String
+  from      User     @relation("ReviewFrom", fields: [fromId], references: [id])
+  fromName  String
+  stars     Int
+  comment   String?
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Complaint {
+  id        String          @id @default(uuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id])
+  bookingId String?
+  subject   String
+  message   String
+  status    ComplaintStatus @default(Open)
+  createdAt DateTime        @default(now())
+}
+
+model Message {
+  id        String   @id @default(uuid())
+  name      String
+  email     String
+  message   String
+  createdAt DateTime @default(now())
+}
+
+model Service {
+  id       String  @id
+  name     String
+  price    Float
+  active   Boolean @default(true)
+  desc     String?
+}
+
+model Settings {
+  id            Int   @id @default(1)
+  platformFeePct Float @default(8)
+  perKm          Float @default(120)
+}

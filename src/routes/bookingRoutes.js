@@ -1,0 +1,40 @@
+const express = require("express");
+const router = express.Router();
+const {
+  createBooking,
+  getMyBookings,
+  getAvailableBookings,
+  assignBooking,
+  acceptJob,
+  rejectJob,
+  setBookingStatus,
+  getAllBookings,
+  getBookingById,
+  addReview,
+  getMyPartnerBookings,
+} = require("../controllers/bookingController");
+const { protect, authorize } = require("../middleware/authMiddleware");
+
+router.post("/", protect, authorize("customer"), createBooking);
+router.get("/my", protect, authorize("customer"), getMyBookings);
+router.get(
+  "/available",
+  protect,
+  authorize("worker", "driver"),
+  getAvailableBookings,
+);
+router.get(
+  "/mine-as-partner",
+  protect,
+  authorize("worker", "driver"),
+  getMyPartnerBookings,
+);
+router.post("/:id/assign", protect, authorize("admin"), assignBooking);
+router.post("/:id/accept", protect, authorize("worker", "driver"), acceptJob);
+router.post("/:id/decline", protect, authorize("worker", "driver"), rejectJob);
+router.patch("/:id/status", protect, setBookingStatus);
+router.get("/all", protect, authorize("admin"), getAllBookings);
+router.get("/:id", protect, getBookingById);
+router.post("/:id/reviews", protect, addReview);
+
+module.exports = router;
