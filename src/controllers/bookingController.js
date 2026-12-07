@@ -1,5 +1,5 @@
 const prisma = require("../config/prisma");
-const { calculateEstimate } = require("../utils/pricing");
+const { calculateEstimate, VEHICLES } = require("../utils/pricing");
 const { nextBookingId, expandItems } = require("../utils/ids");
 const { shapeItems } = require("../utils/items");
 
@@ -510,6 +510,72 @@ const rejectJob = async (req, res) => {
   }
 };
 
+// ADD TRANSPORT TO AN EXISTING BOOKING
+// Lets a customer who only booked crew members add a driver/vehicle
+// afterwards, so they don't have to create a second booking for it.
+const addTransport = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { vehicle } = req.body;
+
+    if (!VEHICLES.some((v) => v.id === vehicle)) {
+      return res.status(400).json({ message: "Invalid vehicle" });
+    }
+
+    const booking = await prisma.booking.findUnique({ where: { id } });
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found" });
+    }
+    if (booking.customerId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized to change this booking" });
+    }
+    if (!["Pending", "Confirmed", "Assigned"].includes(booking.status)) {
+      return res.status(400).json({ message: "Transport can only be added before the move starts" });
+    }
+    if (booking.servicesIds.includes("transport")) {
+      return res.status(400).json({ message: "This booking already includes transport" });
+    }
+
+    const catalog = await prisma.service.findMany({ where: { active: true } });
+    if (!catalog.some((s) => s.id === "transport")) {
+      return res.status(400).json({ message: "Transport service is not available right now" });
+    }
+
+    const settings = await prisma.settings.findUnique({ where: { id: 1 } });
+    const services = [...booking.servicesIds, "transport"];
+    const estimateResult = calculateEstimate(
+      { houseSize: booking.houseSize, services, distanceKm: booking.distanceKm, vehicle },
+      catalog,
+      settings,
+    );
+
+    const updated = await prisma.booking.update({
+      where: { id },
+      data: {
+        servicesIds: services,
+        vehicle,
+        estimateSubtotal: estimateResult.subtotal,
+        estimateFee: estimateResult.fee,
+        estimateTotal: estimateResult.total,
+        estimateLines: estimateResult.lines,
+      },
+      include: bookingInclude,
+    });
+
+    await prisma.notification.create({
+      data: {
+        userId: booking.customerId,
+        title: "Transport added",
+        body: `${id} now needs a driver. We'll match one shortly.`,
+      },
+    });
+
+    res.status(200).json({ message: "Transport added", booking: withEstimate(updated) });
+  } catch (error) {
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
 // UPDATE BOOKING STATUS
 const setBookingStatus = async (req, res) => {
   try {
@@ -758,6 +824,7 @@ module.exports = {
   assignBooking,
   acceptJob,
   rejectJob,
+  addTransport,
   setBookingStatus,
   updateDriverLocation,
   getAllBookings,
