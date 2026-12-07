@@ -1,6 +1,17 @@
 const prisma = require("../config/prisma");
 const { normalizeStage, shapeItem } = require("../utils/items");
 
+const STAGE_ORDER = ["Not_Packed", "Packed", "Loaded", "Delivered"];
+// which stage INDEX a role is allowed to advance an item FROM: crew members
+// scan tags as they pack/load, the driver confirms loading/final handoff, and
+// the customer only ever confirms the one thing that's genuinely their call
+// to make, that the delivery actually arrived.
+const ROLE_CAN_ADVANCE_FROM = {
+  worker: [0, 1],
+  driver: [1, 2],
+  customer: [2],
+};
+
 // an item's booking determines who is allowed to touch it: its customer,
 // its assigned driver, any of its assigned crew, or an admin
 async function canAccessItem(item, user) {
@@ -40,6 +51,15 @@ const updateItem = async (req, res) => {
     }
     if (!(await canAccessItem(existing, req.user))) {
       return res.status(403).json({ message: "Not authorized to update this item" });
+    }
+
+    if (stage !== undefined && req.user.role !== "admin") {
+      const fromIdx = STAGE_ORDER.indexOf(existing.stage);
+      const toIdx = STAGE_ORDER.indexOf(stage);
+      const allowedFrom = ROLE_CAN_ADVANCE_FROM[req.user.role] || [];
+      if (toIdx !== fromIdx + 1 || !allowedFrom.includes(fromIdx)) {
+        return res.status(403).json({ message: "Not authorized to set this item's stage" });
+      }
     }
 
     const item = await prisma.item.update({
