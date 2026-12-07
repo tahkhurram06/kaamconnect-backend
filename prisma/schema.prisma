@@ -60,6 +60,7 @@ model User {
   phone         String?
   address       String?
   gender        String?
+  profileImage  String?
   blocked       Boolean  @default(false)
   available     Boolean  @default(true)
   joinedAt      DateTime @default(now())

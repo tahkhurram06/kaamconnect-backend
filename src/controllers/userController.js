@@ -10,7 +10,13 @@ const updateUser = async (req, res) => {
       return res.status(403).json({ message: 'Not authorized to update this user' });
     }
 
-    const { name, phone, address, gender, available, vehicleType, vehicleReg, vehicleCapacity } = req.body;
+    const { name, phone, address, gender, available, vehicleType, vehicleReg, vehicleCapacity, profileImage } = req.body;
+
+    if (profileImage !== undefined && profileImage !== null) {
+      if (typeof profileImage !== "string" || !profileImage.startsWith("data:image/") || profileImage.length > 500_000) {
+        return res.status(400).json({ message: "Invalid profile image" });
+      }
+    }
 
     const user = await prisma.user.update({
       where: { id },
@@ -23,6 +29,7 @@ const updateUser = async (req, res) => {
         ...(vehicleType !== undefined && { vehicleType }),
         ...(vehicleReg !== undefined && { vehicleReg }),
         ...(vehicleCapacity !== undefined && { vehicleCapacity }),
+        ...(profileImage !== undefined && { profileImage }),
       },
       // keep the response shaped like auth's /me so the frontend's user object
       // never loses verification/savedAddresses just because it was refreshed here
