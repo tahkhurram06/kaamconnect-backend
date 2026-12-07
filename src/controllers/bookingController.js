@@ -612,10 +612,14 @@ const setBookingStatus = async (req, res) => {
     const isDriver = booking.driverId === req.user.id;
     const isWorker = booking.workers.some((w) => w.workerId === req.user.id);
 
-    // admins can move a booking to any status; everyone else only gets the
-    // specific transitions the app's own UI offers them, on their own booking
+    // Admins only review/confirm new bookings and can cancel when something
+    // goes wrong; Assigned comes from actually assigning a team (see
+    // assignBooking), and In_Progress/Completed only from the driver/crew
+    // doing the work, so status can't drift ahead of what's really happened.
     const canTransition =
-      req.user.role === "admin" ||
+      (req.user.role === "admin" &&
+        ((status === "Confirmed" && booking.status === "Pending") ||
+          (status === "Cancelled" && !["Completed", "Cancelled"].includes(booking.status)))) ||
       (isCustomer && status === "Cancelled" && ["Pending", "Confirmed"].includes(booking.status)) ||
       ((isDriver || isWorker) &&
         ((booking.status === "Assigned" && status === "In_Progress") ||
