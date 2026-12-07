@@ -1,6 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
+const Sentry = require("@sentry/node");
 const authRoutes = require("./routes/authRoutes");
 const workerRoutes = require("./routes/workerRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
@@ -32,5 +33,18 @@ app.use("/api/items", itemRoutes);
 app.use('/api/verification', verificationRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/public', publicRoutes);
+
+// Safety net for anything that reaches here uncaught (every controller
+// already catches its own errors and responds, so this mainly covers
+// middleware, routing, and body-parsing failures). Reports to Sentry when
+// configured, then always responds with the same shape the rest of the API
+// uses, instead of Express's default HTML error page.
+if (process.env.SENTRY_DSN) {
+  Sentry.setupExpressErrorHandler(app);
+}
+app.use((err, req, res, next) => {
+  console.error("UNHANDLED ERROR:", err);
+  res.status(err.status || 500).json({ message: "Server error" });
+});
 
 module.exports = app;
