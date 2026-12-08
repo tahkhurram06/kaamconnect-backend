@@ -14,8 +14,27 @@ const publicRoutes = require('./routes/publicRoutes');
 
 const app = express();
 
+// only the known frontend(s) may call this API from a browser. CORS is a
+// browser-only policy — it doesn't stop curl/Postman/server-to-server calls,
+// so this isn't a replacement for the JWT auth, just closes the "any website
+// can call this from someone's browser" gap the default cors() left open.
+const allowedOrigins = [
+  "http://localhost:5173",
+  "https://kaamconnect-frontend.vercel.app",
+  process.env.FRONTEND_URL,
+].filter(Boolean);
+
 app.use(helmet());
-app.use(cors());
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      callback(null, false);
+    },
+  }),
+);
 // default 100kb body limit is too small for the base64 selfie/CNIC/vehicle
 // photos the verification form uploads
 app.use(express.json({ limit: "10mb" }));
