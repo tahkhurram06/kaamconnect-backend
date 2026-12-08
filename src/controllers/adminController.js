@@ -66,6 +66,15 @@ const getAllComplaints = async (req, res) => {
 const markNotificationRead = async (req, res) => {
   try {
     const { id } = req.params;
+
+    const existing = await prisma.notification.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ message: "Notification not found" });
+    }
+    if (existing.userId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized to update this notification" });
+    }
+
     const notif = await prisma.notification.update({
       where: { id },
       data: { read: true },
