@@ -1,7 +1,13 @@
+const { Prisma } = require("../generated/prisma");
 const prisma = require("../config/prisma");
 const { calculateEstimate, VEHICLES } = require("../utils/pricing");
 const { nextBookingId, expandItems } = require("../utils/ids");
 const { shapeItems } = require("../utils/items");
+const { haversineKm } = require("../utils/geo");
+
+// matches the frontend's own area() (utils/format.js): the first comma-separated
+// segment of an address, e.g. "Block 13-D, Gulshan-e-Iqbal, Karachi" -> "Block 13-D"
+const area = (addr = "") => addr.split(",")[0];
 
 // services that need a driver + vehicle, vs. services that need crew members
 const DRIVER_SERVICES = ["transport"];
@@ -70,6 +76,8 @@ const createBooking = async (req, res) => {
       vehicle,
       workersNeeded,
       inventory,
+      pickupCoords,
+      dropCoords,
     } = req.body;
 
     if (!pickup || !dropoff || !date) {
@@ -93,6 +101,27 @@ const createBooking = async (req, res) => {
       (typeof distanceKm !== "number" || !Number.isFinite(distanceKm) || distanceKm < 0 || distanceKm > 3000)
     ) {
       return res.status(400).json({ message: "distanceKm must be a number between 0 and 3000" });
+    }
+
+    // the frontend lets a customer nudge the map's straight-line distance to
+    // match the actual route, but road distance is never shorter than the
+    // straight line — a value well under that is a lowballed estimate, not a
+    // genuine shortcut
+    if (
+      distanceKm != null &&
+      pickupCoords &&
+      dropCoords &&
+      typeof pickupCoords.lat === "number" &&
+      typeof pickupCoords.lng === "number" &&
+      typeof dropCoords.lat === "number" &&
+      typeof dropCoords.lng === "number"
+    ) {
+      const straightLineKm = haversineKm(pickupCoords, dropCoords);
+      if (distanceKm < straightLineKm * 0.5 - 1) {
+        return res.status(400).json({
+          message: "The distance entered looks too low for the selected locations",
+        });
+      }
     }
 
     if (inventory != null) {
@@ -294,7 +323,11 @@ const getAvailableBookings = async (req, res) => {
       include: bookingInclude,
       orderBy: { createdAt: 'desc' },
     });
-    res.status(200).json({ count: bookings.length, bookings: withEstimates(bookings) });
+    // a partner only gets the customer's full address once they accept the
+    // job (getMyPartnerBookings / getBookingById); browsing open jobs only
+    // reveals the area, matching what the frontend already displays here
+    const masked = bookings.map((b) => ({ ...b, pickup: area(b.pickup), dropoff: area(b.dropoff) }));
+    res.status(200).json({ count: bookings.length, bookings: withEstimates(masked) });
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -361,6 +394,9 @@ const assignBooking = async (req, res) => {
       return res.status(404).json({
         message: "Booking not found",
       });
+    }
+    if (!["Pending", "Confirmed", "Assigned"].includes(booking.status)) {
+      return res.status(400).json({ message: "This booking can no longer be assigned" });
     }
 
     await prisma.bookingWorker.deleteMany({
@@ -444,10 +480,6 @@ const acceptJob = async (req, res) => {
       if (!needsDriver(booking.servicesIds)) {
         return res.status(400).json({ message: 'This job does not need a driver' });
       }
-      if (booking.driverId) {
-        return res.status(409).json({ message: 'A driver is already assigned to this job' });
-      }
-      await prisma.booking.update({ where: { id }, data: { driverId: req.user.id } });
     } else {
       if (booking.workersNeeded <= 0) {
         return res.status(400).json({ message: 'This job does not need crew members' });
@@ -455,17 +487,51 @@ const acceptJob = async (req, res) => {
       if (booking.femaleOnly && req.user.gender !== 'female') {
         return res.status(403).json({ message: 'This job is for female crew members only' });
       }
-      if (booking.workers.length >= booking.workersNeeded) {
-        return res.status(409).json({ message: 'This job already has enough crew members' });
-      }
-      await prisma.bookingWorker.upsert({
-        where: { bookingId_workerId: { bookingId: id, workerId: req.user.id } },
-        update: {},
-        create: { bookingId: id, workerId: req.user.id },
-      });
     }
 
-    const newStatus = ['Pending', 'Confirmed'].includes(booking.status) ? 'Assigned' : booking.status;
+    // Claim the slot atomically: two partners racing for the same job (or the
+    // last crew spot) must not both succeed. A plain read-then-write (as
+    // above) can let both requests pass their check before either writes, so
+    // this runs serializable and lets Postgres fail one side as a write
+    // conflict instead of trusting a read that may already be stale.
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          if (role === 'driver') {
+            const result = await tx.booking.updateMany({
+              where: { id, OR: [{ driverId: null }, { driverId: req.user.id }] },
+              data: { driverId: req.user.id },
+            });
+            if (result.count === 0) {
+              throw Object.assign(new Error('A driver is already assigned to this job'), { code: 'TAKEN' });
+            }
+          } else {
+            const already = await tx.bookingWorker.findUnique({
+              where: { bookingId_workerId: { bookingId: id, workerId: req.user.id } },
+            });
+            if (!already) {
+              const current = await tx.bookingWorker.count({ where: { bookingId: id } });
+              if (current >= booking.workersNeeded) {
+                throw Object.assign(new Error('This job already has enough crew members'), { code: 'TAKEN' });
+              }
+              await tx.bookingWorker.create({ data: { bookingId: id, workerId: req.user.id } });
+            }
+          }
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (err) {
+      if (err.code === 'TAKEN') {
+        return res.status(409).json({ message: err.message });
+      }
+      if (err.code === 'P2034' || err.code === 'P2002') {
+        return res.status(409).json({ message: 'Someone else just took this spot. Please try another job.' });
+      }
+      throw err;
+    }
+
+    const refreshed = await prisma.booking.findUnique({ where: { id } });
+    const newStatus = ['Pending', 'Confirmed'].includes(refreshed.status) ? 'Assigned' : refreshed.status;
     const updated = await prisma.booking.update({
       where: { id },
       data: { status: newStatus },
@@ -643,6 +709,22 @@ const setBookingStatus = async (req, res) => {
       },
     });
 
+    // the assigned driver/crew only ever learn about a job through its own
+    // notifications, so a cancellation has to reach them too, not just the
+    // customer who requested it
+    if (status === "Cancelled") {
+      const partnerIds = [booking.driverId, ...booking.workers.map((w) => w.workerId)].filter(Boolean);
+      if (partnerIds.length) {
+        await prisma.notification.createMany({
+          data: partnerIds.map((userId) => ({
+            userId,
+            title: "Booking cancelled",
+            body: `${id} was cancelled.`,
+          })),
+        });
+      }
+    }
+
     res.status(200).json({
       message: "Status updated",
       booking: withEstimate(updated),
@@ -752,6 +834,13 @@ const addReview = async (req, res) => {
     }
     if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
       return res.status(400).json({ message: "stars must be a whole number from 1 to 5" });
+    }
+
+    const existingReview = await prisma.review.findFirst({
+      where: { bookingId: id, fromId: req.user.id, toId },
+    });
+    if (existingReview) {
+      return res.status(409).json({ message: "You already reviewed this person for this booking" });
     }
 
     const reviewer = await prisma.user.findUnique({

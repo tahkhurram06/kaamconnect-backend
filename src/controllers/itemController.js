@@ -44,6 +44,12 @@ const updateItem = async (req, res) => {
     if (damageStatus && !allowedDamage.includes(damageStatus)) {
       return res.status(400).json({ message: "Invalid damage status" });
     }
+    // reviewing a damage report (Under_Review/Resolved/Rejected) is an admin
+    // call; a customer, driver or crew member filing a report uses the
+    // separate reportDamage endpoint, which always sets "Reported"
+    if (damageStatus !== undefined && req.user.role !== "admin") {
+      return res.status(403).json({ message: "Only an admin can review a damage report" });
+    }
 
     const existing = await prisma.item.findUnique({ where: { id } });
     if (!existing) {
