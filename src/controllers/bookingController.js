@@ -736,6 +736,64 @@ const setBookingStatus = async (req, res) => {
   }
 };
 
+// MARK BOOKING PAID (cash/JazzCash/Easypaisa/bank transfer, collected in person)
+const markBookingPaid = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { method } = req.body;
+
+    const allowedMethods = ["Cash", "JazzCash", "Easypaisa", "BankTransfer"];
+    if (!allowedMethods.includes(method)) {
+      return res.status(400).json({ message: "Invalid payment method" });
+    }
+
+    const booking = await prisma.booking.findUnique({
+      where: { id },
+      include: { workers: true },
+    });
+
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found" });
+    }
+
+    if (booking.status !== "Completed") {
+      return res.status(400).json({ message: "Payment can only be recorded once the job is completed" });
+    }
+
+    if (booking.paymentStatus === "Paid") {
+      return res.status(409).json({ message: "This booking is already marked as paid" });
+    }
+
+    // only whoever actually collected the money (the driver/crew who did the
+    // job) or an admin correcting a record can confirm payment — the customer
+    // isn't the one marking "I paid", since that'd make the check meaningless
+    const isDriver = booking.driverId === req.user.id;
+    const isWorker = booking.workers.some((w) => w.workerId === req.user.id);
+    const isAllowed = req.user.role === "admin" || isDriver || isWorker;
+
+    if (!isAllowed) {
+      return res.status(403).json({ message: "Not authorized to record payment for this booking" });
+    }
+
+    const updated = await prisma.booking.update({
+      where: { id },
+      data: {
+        paymentStatus: "Paid",
+        paymentMethod: method,
+        paidAt: new Date(),
+      },
+      include: bookingInclude,
+    });
+
+    res.status(200).json({
+      message: "Payment recorded",
+      booking: withEstimate(updated),
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
 // UPDATE DRIVER LOCATION (live tracking)
 const updateDriverLocation = async (req, res) => {
   try {
@@ -919,6 +977,7 @@ module.exports = {
   rejectJob,
   addTransport,
   setBookingStatus,
+  markBookingPaid,
   updateDriverLocation,
   getAllBookings,
   addReview,

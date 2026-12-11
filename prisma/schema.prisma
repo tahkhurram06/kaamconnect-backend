@@ -51,6 +51,18 @@ enum ComplaintStatus {
   Resolved
 }
 
+enum PaymentStatus {
+  Unpaid
+  Paid
+}
+
+enum PaymentMethod {
+  Cash
+  JazzCash
+  Easypaisa
+  BankTransfer
+}
+
 model User {
   id            String   @id @default(uuid())
   name          String
@@ -147,6 +159,10 @@ model Booking {
 
   status       BookingStatus @default(Pending)
   reviewed     Boolean       @default(false)
+
+  paymentStatus PaymentStatus @default(Unpaid)
+  paymentMethod PaymentMethod?
+  paidAt        DateTime?
 
   driverLat       Float?
   driverLng       Float?
