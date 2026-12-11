@@ -3,7 +3,6 @@ const cors = require("cors");
 const helmet = require("helmet");
 const Sentry = require("@sentry/node");
 const authRoutes = require("./routes/authRoutes");
-const workerRoutes = require("./routes/workerRoutes");
 const bookingRoutes = require("./routes/bookingRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const userRoutes = require("./routes/userRoutes");
@@ -44,7 +43,6 @@ app.get("/", (req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
-app.use("/api/workers", workerRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/users", userRoutes);
