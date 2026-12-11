@@ -686,7 +686,9 @@ const setBookingStatus = async (req, res) => {
       (req.user.role === "admin" &&
         ((status === "Confirmed" && booking.status === "Pending") ||
           (status === "Cancelled" && !["Completed", "Cancelled"].includes(booking.status)))) ||
-      (isCustomer && status === "Cancelled" && ["Pending", "Confirmed"].includes(booking.status)) ||
+      (isCustomer &&
+        status === "Cancelled" &&
+        ["Pending", "Confirmed", "Assigned"].includes(booking.status)) ||
       ((isDriver || isWorker) &&
         ((booking.status === "Assigned" && status === "In_Progress") ||
           (booking.status === "In_Progress" && status === "Completed")));
