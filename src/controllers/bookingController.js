@@ -4,6 +4,7 @@ const { calculateEstimate, VEHICLES } = require("../utils/pricing");
 const { nextBookingId, expandItems } = require("../utils/ids");
 const { shapeItems } = require("../utils/items");
 const { haversineKm } = require("../utils/geo");
+const { notify, notifyMany } = require("../utils/notify");
 
 // matches the frontend's own area() (utils/format.js): the first comma-separated
 // segment of an address, e.g. "Block 13-D, Gulshan-e-Iqbal, Karachi" -> "Block 13-D"
@@ -422,28 +423,16 @@ const assignBooking = async (req, res) => {
     });
 
     // Notify customer
-    await prisma.notification.create({
-      data: {
-        userId: booking.customerId,
-        title: "Team assigned",
-        body: `${id} now has ${(workerIds || []).length} worker(s)${
-          driverId ? " and a driver" : ""
-        }.`,
-      },
-    });
+    await notify(
+      booking.customerId,
+      "Team assigned",
+      `${id} now has ${(workerIds || []).length} worker(s)${driverId ? " and a driver" : ""}.`,
+    );
 
     // Notify assigned workers and driver
     const assignedIds = [...(workerIds || []), ...(driverId ? [driverId] : [])];
 
-    if (assignedIds.length) {
-      await prisma.notification.createMany({
-        data: assignedIds.map((userId) => ({
-          userId,
-          title: "New assignment",
-          body: `You were assigned to ${id}.`,
-        })),
-      });
-    }
+    await notifyMany(assignedIds, "New assignment", `You were assigned to ${id}.`);
 
     res.status(200).json({
       message: "Booking assigned",
@@ -538,9 +527,7 @@ const acceptJob = async (req, res) => {
       include: bookingInclude,
     });
 
-    await prisma.notification.create({
-      data: { userId: booking.customerId, title: 'Partner accepted', body: `A verified ${role} accepted ${id}.` },
-    });
+    await notify(booking.customerId, 'Partner accepted', `A verified ${role} accepted ${id}.`);
 
     res.status(200).json({ message: 'Job accepted', booking: withEstimate(updated) });
   } catch (error) {
@@ -703,28 +690,14 @@ const setBookingStatus = async (req, res) => {
       include: bookingInclude,
     });
 
-    await prisma.notification.create({
-      data: {
-        userId: booking.customerId,
-        title: "Booking update",
-        body: `${id} is now ${status.replace("_", " ")}.`,
-      },
-    });
+    await notify(booking.customerId, "Booking update", `${id} is now ${status.replace("_", " ")}.`);
 
     // the assigned driver/crew only ever learn about a job through its own
     // notifications, so a cancellation has to reach them too, not just the
     // customer who requested it
     if (status === "Cancelled") {
       const partnerIds = [booking.driverId, ...booking.workers.map((w) => w.workerId)].filter(Boolean);
-      if (partnerIds.length) {
-        await prisma.notification.createMany({
-          data: partnerIds.map((userId) => ({
-            userId,
-            title: "Booking cancelled",
-            body: `${id} was cancelled.`,
-          })),
-        });
-      }
+      await notifyMany(partnerIds, "Booking cancelled", `${id} was cancelled.`);
     }
 
     res.status(200).json({

@@ -33,7 +33,10 @@ function mockShape() {
     },
     review: { findFirst: vi.fn(), create: vi.fn() },
     item: { findUnique: vi.fn(), update: vi.fn() },
-    user: { findMany: vi.fn(), findUnique: vi.fn() },
+    // notify()/notifyMany() always look up the recipient's phone number;
+    // default to "nobody has one" so a test that doesn't care about SMS
+    // doesn't have to mock these just to avoid a crash.
+    user: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) },
     verification: { findUnique: vi.fn() },
     service: { findMany: vi.fn() },
     settings: { findUnique: vi.fn() },
