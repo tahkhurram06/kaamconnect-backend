@@ -10,6 +10,7 @@ const {
   markBookingPaid,
   assignBooking,
   addReview,
+  rescheduleBooking,
 } = require("../src/controllers/bookingController");
 
 beforeEach(() => {
@@ -404,5 +405,75 @@ describe("addReview — one review per person per booking", () => {
     await addReview(req, res);
 
     expect(res.status).toHaveBeenCalledWith(400);
+  });
+});
+
+describe("rescheduleBooking — move a booking before the job starts", () => {
+  const future = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+  const booking = {
+    id: "KC-1",
+    status: "Assigned",
+    customerId: "cust-1",
+    driverId: "driver-1",
+    workers: [{ workerId: "worker-1" }],
+    date: new Date(future(2)),
+    time: "09:00",
+  };
+  const asCustomer = (body, id = "cust-1") => ({ params: { id: "KC-1" }, body, user: { id, role: "customer" } });
+
+  it("rejects a missing time, a malformed time and a past date before touching the database", async () => {
+    for (const body of [{ date: future(5) }, { date: future(5), time: "25:99" }, { date: "2020-01-01", time: "10:00" }]) {
+      const res = mockRes();
+      await rescheduleBooking(asCustomer(body), res);
+      expect(res.status).toHaveBeenCalledWith(400);
+    }
+    expect(prismaMock.booking.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("404s on an unknown booking and 403s for someone else's", async () => {
+    prismaMock.booking.findUnique.mockResolvedValueOnce(null);
+    const res404 = mockRes();
+    await rescheduleBooking(asCustomer({ date: future(5), time: "10:00" }), res404);
+    expect(res404.status).toHaveBeenCalledWith(404);
+
+    prismaMock.booking.findUnique.mockResolvedValueOnce(booking);
+    const res403 = mockRes();
+    await rescheduleBooking(asCustomer({ date: future(5), time: "10:00" }, "someone-else"), res403);
+    expect(res403.status).toHaveBeenCalledWith(403);
+    expect(prismaMock.booking.update).not.toHaveBeenCalled();
+  });
+
+  it("does not allow rescheduling once the job is In Progress", async () => {
+    prismaMock.booking.findUnique.mockResolvedValue({ ...booking, status: "In_Progress" });
+    const res = mockRes();
+    await rescheduleBooking(asCustomer({ date: future(5), time: "10:00" }), res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(prismaMock.booking.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects 'rescheduling' to the date and time it already has", async () => {
+    prismaMock.booking.findUnique.mockResolvedValue(booking);
+    const res = mockRes();
+    await rescheduleBooking(asCustomer({ date: future(2), time: "09:00" }), res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(prismaMock.booking.update).not.toHaveBeenCalled();
+  });
+
+  it("moves an Assigned booking and tells the driver, the crew and the admins", async () => {
+    prismaMock.booking.findUnique.mockResolvedValue(booking);
+    prismaMock.booking.update.mockResolvedValue({ ...booking, time: "10:00" });
+    prismaMock.user.findMany.mockResolvedValue([{ id: "admin-1", phone: null }]);
+
+    const res = mockRes();
+    await rescheduleBooking(asCustomer({ date: future(5), time: "10:00" }), res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(prismaMock.booking.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { date: new Date(future(5)), time: "10:00" } }),
+    );
+    const notified = prismaMock.notification.createMany.mock.calls.flatMap((c) => c[0].data.map((n) => n.userId));
+    expect(notified).toEqual(expect.arrayContaining(["driver-1", "worker-1", "admin-1"]));
   });
 });

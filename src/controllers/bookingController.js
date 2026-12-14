@@ -5,6 +5,7 @@ const { nextBookingId, expandItems } = require("../utils/ids");
 const { shapeItems } = require("../utils/items");
 const { haversineKm } = require("../utils/geo");
 const { notify, notifyMany } = require("../utils/notify");
+const { fmtDate, fmtTime, isValidTime } = require("../utils/when");
 
 // matches the frontend's own area() (utils/format.js): the first comma-separated
 // segment of an address, e.g. "Block 13-D, Gulshan-e-Iqbal, Karachi" -> "Block 13-D"
@@ -711,6 +712,74 @@ const setBookingStatus = async (req, res) => {
   }
 };
 
+// RESCHEDULE A BOOKING
+// Same window as cancelling: allowed until the move starts, including after a
+// driver/crew has accepted. The assigned team keeps the job, so they're told
+// the new time right away.
+const rescheduleBooking = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { date, time } = req.body;
+
+    if (!date || !time) {
+      return res.status(400).json({ message: "date and time are required" });
+    }
+    const parsedDate = new Date(date);
+    if (Number.isNaN(parsedDate.getTime())) {
+      return res.status(400).json({ message: "Invalid booking date" });
+    }
+    if (!isValidTime(time)) {
+      return res.status(400).json({ message: "Invalid time" });
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (parsedDate < today) {
+      return res.status(400).json({ message: "Booking date cannot be in the past" });
+    }
+
+    const booking = await prisma.booking.findUnique({ where: { id }, include: { workers: true } });
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found" });
+    }
+    if (booking.customerId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized to change this booking" });
+    }
+    if (!["Pending", "Confirmed", "Assigned"].includes(booking.status)) {
+      return res.status(400).json({ message: "A booking can only be rescheduled before the move starts" });
+    }
+    if (booking.date.getTime() === parsedDate.getTime() && booking.time === time) {
+      return res.status(400).json({ message: "That is already the booked date and time" });
+    }
+
+    const updated = await prisma.booking.update({
+      where: { id },
+      data: { date: parsedDate, time },
+      include: bookingInclude,
+    });
+
+    const when = `${fmtDate(parsedDate)} at ${fmtTime(time)}`;
+
+    const partnerIds = [booking.driverId, ...booking.workers.map((w) => w.workerId)].filter(Boolean);
+    await notifyMany(partnerIds, "Booking rescheduled", `${id} has moved to ${when}.`);
+
+    const admins = await prisma.user.findMany({ where: { role: "admin" } });
+    if (admins.length) {
+      await prisma.notification.createMany({
+        data: admins.map((a) => ({
+          userId: a.id,
+          title: "Booking rescheduled",
+          body: `${id} has moved to ${when}.`,
+        })),
+      });
+    }
+
+    res.status(200).json({ message: "Booking rescheduled", booking: withEstimate(updated) });
+  } catch (error) {
+    console.error("RESCHEDULE BOOKING ERROR:", error);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
 // MARK BOOKING PAID (cash/JazzCash/Easypaisa/bank transfer, collected in person)
 const markBookingPaid = async (req, res) => {
   try {
@@ -951,6 +1020,7 @@ module.exports = {
   acceptJob,
   rejectJob,
   addTransport,
+  rescheduleBooking,
   setBookingStatus,
   markBookingPaid,
   updateDriverLocation,
