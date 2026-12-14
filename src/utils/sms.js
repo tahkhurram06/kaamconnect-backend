@@ -1,22 +1,16 @@
 const twilio = require("twilio");
+const { toE164 } = require("./phone");
 
+// Paused: sending plain SMS to Pakistani numbers from an international Twilio
+// account runs into PTA sender-ID registration requirements (carrier
+// pre-approval, 2-4 weeks, real fees), separate from and in addition to
+// Twilio's own account costs. notify.js uses ./whatsapp instead, which has no
+// such carrier-level registration step. Kept here, working and untouched, in
+// case sender-ID registration happens later and plain SMS gets wired back in.
 const client =
   process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN
     ? twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN)
     : null;
-
-// numbers in the DB are saved in local Pakistani format (e.g. "0300-1112222"
-// or "03001112222"); Twilio needs E.164 ("+923001112222"). Anything already
-// in international format, or in a shape we don't recognise, is left alone
-// rather than guessed at.
-function toE164(phone) {
-  if (!phone) return null;
-  const digits = phone.replace(/[^\d+]/g, "");
-  if (digits.startsWith("+")) return digits;
-  if (digits.startsWith("0")) return `+92${digits.slice(1)}`;
-  if (digits.startsWith("92")) return `+${digits}`;
-  return null;
-}
 
 // SMS is a nice-to-have on top of the in-app notification, never the only
 // way an event reaches someone, so a missing Twilio config, an unrecognised
@@ -39,4 +33,4 @@ async function sendSms(phone, body) {
   }
 }
 
-module.exports = { sendSms, toE164 };
+module.exports = { sendSms };

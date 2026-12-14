@@ -3,14 +3,14 @@ import { installPrismaMock } from "./helpers/mockPrisma";
 
 const prismaMock = require("../src/config/prisma");
 
-const smsModule = require("../src/utils/sms");
-smsModule.sendSms = vi.fn();
+const whatsappModule = require("../src/utils/whatsapp");
+whatsappModule.sendWhatsApp = vi.fn();
 
 const { notify, notifyMany } = require("../src/utils/notify");
 
 beforeEach(() => {
   installPrismaMock(prismaMock);
-  smsModule.sendSms = vi.fn();
+  whatsappModule.sendWhatsApp = vi.fn();
 });
 
 describe("notify — single recipient", () => {
@@ -24,23 +24,23 @@ describe("notify — single recipient", () => {
     });
   });
 
-  it("texts the recipient when they have a phone number", async () => {
+  it("messages the recipient on WhatsApp when they have a phone number", async () => {
     prismaMock.user.findUnique.mockResolvedValue({ phone: "0300-1112222" });
 
     await notify("user-1", "New assignment", "You were assigned to KC-1.");
 
-    expect(smsModule.sendSms).toHaveBeenCalledWith(
+    expect(whatsappModule.sendWhatsApp).toHaveBeenCalledWith(
       "0300-1112222",
       expect.stringContaining("You were assigned to KC-1."),
     );
   });
 
-  it("skips the SMS entirely when the recipient has no phone on file", async () => {
+  it("skips WhatsApp entirely when the recipient has no phone on file", async () => {
     prismaMock.user.findUnique.mockResolvedValue({ phone: null });
 
     await notify("user-1", "Title", "Body");
 
-    expect(smsModule.sendSms).not.toHaveBeenCalled();
+    expect(whatsappModule.sendWhatsApp).not.toHaveBeenCalled();
   });
 });
 
@@ -51,7 +51,7 @@ describe("notifyMany — multiple recipients", () => {
     expect(prismaMock.notification.createMany).not.toHaveBeenCalled();
   });
 
-  it("de-duplicates ids before creating notifications or sending SMS", async () => {
+  it("de-duplicates ids before creating notifications or messaging on WhatsApp", async () => {
     prismaMock.user.findMany.mockResolvedValue([{ phone: "0300-1112222" }]);
 
     await notifyMany(["user-1", "user-1"], "Title", "Body");
@@ -59,15 +59,15 @@ describe("notifyMany — multiple recipients", () => {
     expect(prismaMock.notification.createMany).toHaveBeenCalledWith({
       data: [{ userId: "user-1", title: "Title", body: "Body" }],
     });
-    expect(smsModule.sendSms).toHaveBeenCalledTimes(1);
+    expect(whatsappModule.sendWhatsApp).toHaveBeenCalledTimes(1);
   });
 
-  it("only texts the recipients who have a phone number", async () => {
+  it("only messages the recipients who have a phone number", async () => {
     prismaMock.user.findMany.mockResolvedValue([{ phone: "0300-1112222" }, { phone: null }]);
 
     await notifyMany(["user-1", "user-2"], "Title", "Body");
 
-    expect(smsModule.sendSms).toHaveBeenCalledTimes(1);
-    expect(smsModule.sendSms).toHaveBeenCalledWith("0300-1112222", expect.any(String));
+    expect(whatsappModule.sendWhatsApp).toHaveBeenCalledTimes(1);
+    expect(whatsappModule.sendWhatsApp).toHaveBeenCalledWith("0300-1112222", expect.any(String));
   });
 });
