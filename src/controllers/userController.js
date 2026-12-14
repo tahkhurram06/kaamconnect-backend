@@ -1,4 +1,5 @@
 const prisma = require('../config/prisma');
+const { isValidPhone } = require('../utils/phone');
 
 // update own profile (or admin updating any user)
 const updateUser = async (req, res) => {
@@ -11,6 +12,12 @@ const updateUser = async (req, res) => {
     }
 
     const { name, phone, address, gender, available, vehicleType, vehicleReg, vehicleCapacity, profileImage } = req.body;
+
+    // WhatsApp job alerts go to this number, so a malformed one would silently
+    // lose them
+    if (phone && !isValidPhone(phone)) {
+      return res.status(400).json({ message: 'Enter a valid Pakistani mobile number, e.g. 0300-1234567' });
+    }
 
     if (profileImage !== undefined && profileImage !== null) {
       if (typeof profileImage !== "string" || !profileImage.startsWith("data:image/") || profileImage.length > 500_000) {

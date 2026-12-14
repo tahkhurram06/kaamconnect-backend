@@ -11,4 +11,7 @@ function toE164(phone) {
   return null;
 }
 
-module.exports = { toE164 };
+// mirrors the frontend's own validators.phone (utils/format.js)
+const isValidPhone = (v = "") => /^03\d{2}-?\d{7}$/.test(String(v).trim());
+
+module.exports = { toE164, isValidPhone };

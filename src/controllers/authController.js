@@ -3,6 +3,7 @@ const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const prisma = require("../config/prisma");
 const { sendPasswordResetEmail } = require("../utils/mail");
+const { isValidPhone } = require("../utils/phone");
 
 // public signup can only create these roles; admin accounts are provisioned separately
 const SIGNUP_ROLES = ["customer", "worker", "driver"];
@@ -13,7 +14,6 @@ const USER_INCLUDE = { savedAddresses: true, verification: true, reviewsAbout: t
 // mirrors the frontend's own validators (utils/format.js) so the server never
 // trusts input the UI would have blocked anyway
 const isValidEmail = (v = "") => /^\S+@\S+\.\S+$/.test(v.trim());
-const isValidPhone = (v = "") => /^03\d{2}-?\d{7}$/.test(v.trim());
 
 // signup
 const signup = async (req, res) => {
