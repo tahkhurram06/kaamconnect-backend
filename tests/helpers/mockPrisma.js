@@ -37,6 +37,7 @@ function mockShape() {
     // default to "nobody has one" so a test that doesn't care about SMS
     // doesn't have to mock these just to avoid a crash.
     user: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) },
+    message: { findMany: vi.fn() },
     verification: { findUnique: vi.fn() },
     service: { findMany: vi.fn() },
     settings: { findUnique: vi.fn() },

@@ -63,6 +63,16 @@ const getAllComplaints = async (req, res) => {
   }
 };
 
+// messages sent through the public Contact form
+const getAllMessages = async (req, res) => {
+  try {
+    const messages = await prisma.message.findMany({ orderBy: { createdAt: "desc" } });
+    res.status(200).json({ count: messages.length, messages });
+  } catch (error) {
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
 const markNotificationRead = async (req, res) => {
   try {
     const { id } = req.params;
@@ -199,6 +209,7 @@ module.exports = {
   getAllUsers,
   getAllVerifications,
   getAllComplaints,
+  getAllMessages,
   markNotificationRead,
   markAllNotificationsRead,
   broadcastNotification,

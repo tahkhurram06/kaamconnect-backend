@@ -2,10 +2,24 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { installPrismaMock, mockRes } from "./helpers/mockPrisma";
 
 const prismaMock = require("../src/config/prisma");
-const { markNotificationRead } = require("../src/controllers/adminController");
+const { markNotificationRead, getAllMessages } = require("../src/controllers/adminController");
 
 beforeEach(() => {
   installPrismaMock(prismaMock);
+});
+
+describe("getAllMessages — contact form inbox", () => {
+  it("returns contact messages newest first", async () => {
+    const rows = [{ id: "m2", name: "B", email: "b@x.com", message: "later" }];
+    prismaMock.message.findMany.mockResolvedValue(rows);
+
+    const res = mockRes();
+    await getAllMessages({}, res);
+
+    expect(prismaMock.message.findMany).toHaveBeenCalledWith({ orderBy: { createdAt: "desc" } });
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.body).toEqual({ count: 1, messages: rows });
+  });
 });
 
 describe("markNotificationRead — can only mark your own notifications", () => {

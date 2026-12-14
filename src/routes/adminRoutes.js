@@ -5,6 +5,7 @@ const {
   getAllUsers,
   getAllVerifications,
   getAllComplaints,
+  getAllMessages,
   markNotificationRead,
   markAllNotificationsRead,
   broadcastNotification,
@@ -20,6 +21,7 @@ router.get("/users", protect, authorize("admin"), getAllUsers);
 router.get("/bookings", protect, authorize("admin"), getAllBookings);
 router.get("/verifications", protect, authorize("admin"), getAllVerifications);
 router.get("/complaints", protect, authorize("admin"), getAllComplaints);
+router.get("/messages", protect, authorize("admin"), getAllMessages);
 router.patch("/notifications/:id", protect, markNotificationRead);
 router.post("/notifications/read-all", protect, markAllNotificationsRead);
 router.post(
