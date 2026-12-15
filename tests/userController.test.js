@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { installPrismaMock, mockRes } from "./helpers/mockPrisma";
 
 const prismaMock = require("../src/config/prisma");
-const { updateUser } = require("../src/controllers/userController");
+const bcrypt = require("bcrypt");
+const { updateUser, deleteMyAccount } = require("../src/controllers/userController");
 
 beforeEach(() => {
   installPrismaMock(prismaMock);
@@ -40,5 +41,68 @@ describe("updateUser — phone number", () => {
     await updateUser(req({ name: "X" }, { id: "other", role: "customer" }), res);
 
     expect(res.status).toHaveBeenCalledWith(403);
+  });
+});
+
+describe("deleteMyAccount — self-service account deletion", () => {
+  const hash = bcrypt.hashSync("right-password", 4);
+  const stored = (role = "customer") => ({ id: "u1", role, passwordHash: hash });
+  const del = (body, role = "customer") => ({ body, user: { id: "u1", role } });
+  beforeEach(() => {
+    prismaMock.$transaction.mockImplementation((cb) => cb(prismaMock));
+    prismaMock.booking.count.mockResolvedValue(0);
+  });
+
+  it("needs the password, and rejects a wrong one, without deleting anything", async () => {
+    const none = mockRes();
+    await deleteMyAccount(del({}), none);
+    expect(none.status).toHaveBeenCalledWith(400);
+
+    prismaMock.user.findUnique.mockResolvedValue(stored());
+    const wrong = mockRes();
+    await deleteMyAccount(del({ password: "nope" }), wrong);
+    expect(wrong.status).toHaveBeenCalledWith(403); // never 401: that logs the user out
+    expect(prismaMock.user.update).not.toHaveBeenCalled();
+  });
+
+  it("does not let an admin delete their account this way", async () => {
+    const res = mockRes();
+    await deleteMyAccount(del({ password: "right-password" }, "admin"), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(prismaMock.user.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses while the customer still has live bookings, and the crew while they have unfinished jobs", async () => {
+    prismaMock.booking.count.mockResolvedValue(2);
+    for (const role of ["customer", "worker", "driver"]) {
+      prismaMock.user.findUnique.mockResolvedValue(stored(role));
+      const res = mockRes();
+      await deleteMyAccount(del({ password: "right-password" }, role), res);
+      expect(res.status).toHaveBeenCalledWith(409);
+    }
+    expect(prismaMock.user.update).not.toHaveBeenCalled();
+  });
+
+  it("wipes personal details and ID documents, and locks the account", async () => {
+    prismaMock.user.findUnique.mockResolvedValue(stored());
+    const res = mockRes();
+    await deleteMyAccount(del({ password: "right-password" }), res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(prismaMock.verification.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    expect(prismaMock.savedAddress.deleteMany).toHaveBeenCalled();
+    expect(prismaMock.notification.deleteMany).toHaveBeenCalled();
+    const data = prismaMock.user.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      name: "Deleted user",
+      email: "deleted-u1@deleted.invalid",
+      phone: null,
+      address: null,
+      profileImage: null,
+      blocked: true,
+      available: false,
+    });
+    // the old password must no longer work
+    expect(await bcrypt.compare("right-password", data.passwordHash)).toBe(false);
   });
 });

@@ -22,7 +22,7 @@ const protect = async (req, res, next) => {
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
-      select: { id: true, role: true, blocked: true, gender: true, available: true },
+      select: { id: true, name: true, role: true, blocked: true, gender: true, available: true },
     });
 
     if (!user) {
@@ -32,7 +32,7 @@ const protect = async (req, res, next) => {
       return res.status(403).json({ message: 'This account has been blocked. Please contact support.' });
     }
 
-    req.user = user; // { id, role, blocked, gender, available }
+    req.user = user; // { id, name, role, blocked, gender, available }
     next();
   } catch (error) {
     return res.status(401).json({ message: 'Not authorized, token invalid or expired' });

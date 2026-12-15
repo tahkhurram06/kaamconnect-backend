@@ -18,7 +18,7 @@ function mockShape() {
       updateMany: vi.fn(),
       count: vi.fn(),
     },
-    bookingDecline: { upsert: vi.fn() },
+    bookingDecline: { upsert: vi.fn(), deleteMany: vi.fn() },
     bookingWorker: {
       findUnique: vi.fn(),
       count: vi.fn(),
@@ -31,15 +31,17 @@ function mockShape() {
       createMany: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
+      deleteMany: vi.fn(),
     },
     review: { findFirst: vi.fn(), create: vi.fn() },
     item: { findUnique: vi.fn(), update: vi.fn() },
     // notify()/notifyMany() always look up the recipient's phone number;
     // default to "nobody has one" so a test that doesn't care about SMS
     // doesn't have to mock these just to avoid a crash.
-    user: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) },
+    user: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null), update: vi.fn() },
+    savedAddress: { deleteMany: vi.fn() },
     message: { findMany: vi.fn() },
-    verification: { findUnique: vi.fn() },
+    verification: { findUnique: vi.fn(), deleteMany: vi.fn() },
     service: { findMany: vi.fn() },
     settings: { findUnique: vi.fn() },
     $transaction: vi.fn(),

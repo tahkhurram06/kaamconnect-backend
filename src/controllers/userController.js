@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+const bcrypt = require('bcrypt');
 const prisma = require('../config/prisma');
 const { isValidPhone } = require('../utils/phone');
 
@@ -119,4 +121,87 @@ const getMyNotifications = async (req, res) => {
   }
 };
 
-module.exports = { updateUser, toggleBlock, addAddress, removeAddress, getMyNotifications };
+
+// Bookings that are still live. Deleting an account in the middle of one would
+// leave a customer or crew waiting on someone who is gone.
+const LIVE_STATUSES = ['Pending', 'Confirmed', 'Assigned', 'In_Progress'];
+
+// DELETE OWN ACCOUNT
+// Wipes the personal details and signs the account out for good. The row itself
+// is kept, anonymised, because finished bookings, reviews and complaints refer
+// to it and other people's records (a crew's earnings history, a customer's
+// dispute) must stay intact.
+const deleteMyAccount = async (req, res) => {
+  try {
+    const { password } = req.body || {};
+    if (!password || typeof password !== 'string') {
+      return res.status(400).json({ message: 'Enter your password to delete your account' });
+    }
+    if (req.user.role === 'admin') {
+      return res.status(403).json({ message: 'Admin accounts cannot be deleted here' });
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    if (!(await bcrypt.compare(password, user.passwordHash))) {
+      // 403, not 401: the frontend treats any 401 as an expired session and logs the user out
+      return res.status(403).json({ message: 'Incorrect password' });
+    }
+
+    const live = await prisma.booking.count({
+      where: {
+        status: { in: LIVE_STATUSES },
+        ...(user.role === 'customer'
+          ? { customerId: user.id }
+          : { OR: [{ driverId: user.id }, { workers: { some: { workerId: user.id } } }] }),
+      },
+    });
+    if (live > 0) {
+      return res.status(409).json({
+        message:
+          user.role === 'customer'
+            ? 'You still have bookings in progress. Cancel them or wait until they are finished, then try again.'
+            : 'You still have jobs that are not finished. Complete them or drop out of them, then try again.',
+      });
+    }
+
+    // random, never-revealed password: the old one must stop working even if
+    // someone still holds a login token (the account is also blocked below)
+    const unusable = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.savedAddress.deleteMany({ where: { userId: user.id } });
+      await tx.verification.deleteMany({ where: { userId: user.id } }); // CNIC, selfie, licence
+      await tx.notification.deleteMany({ where: { userId: user.id } });
+      await tx.bookingDecline.deleteMany({ where: { userId: user.id } });
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          name: 'Deleted user',
+          email: `deleted-${user.id}@deleted.invalid`,
+          passwordHash: unusable,
+          phone: null,
+          address: null,
+          gender: null,
+          profileImage: null,
+          vehicleType: null,
+          vehicleReg: null,
+          vehicleCapacity: null,
+          resetTokenHash: null,
+          resetTokenExpiry: null,
+          available: false,
+          blocked: true,
+        },
+      });
+    });
+
+    res.status(200).json({ message: 'Your account has been deleted' });
+  } catch (error) {
+    console.error('DELETE ACCOUNT ERROR:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+module.exports = { updateUser, toggleBlock, addAddress, removeAddress, getMyNotifications, deleteMyAccount };
