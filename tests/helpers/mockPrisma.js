@@ -18,6 +18,7 @@ function mockShape() {
       updateMany: vi.fn(),
       count: vi.fn(),
     },
+    bookingDecline: { upsert: vi.fn() },
     bookingWorker: {
       findUnique: vi.fn(),
       count: vi.fn(),

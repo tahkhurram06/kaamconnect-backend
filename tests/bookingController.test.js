@@ -11,6 +11,7 @@ const {
   assignBooking,
   addReview,
   rescheduleBooking,
+  dropJob,
 } = require("../src/controllers/bookingController");
 
 beforeEach(() => {
@@ -475,5 +476,84 @@ describe("rescheduleBooking — move a booking before the job starts", () => {
     );
     const notified = prismaMock.notification.createMany.mock.calls.flatMap((c) => c[0].data.map((n) => n.userId));
     expect(notified).toEqual(expect.arrayContaining(["driver-1", "worker-1", "admin-1"]));
+  });
+});
+
+describe("dropJob — a partner backs out of an accepted job", () => {
+  const job = {
+    id: "KC-1",
+    status: "Assigned",
+    customerId: "cust-1",
+    driverId: "driver-1",
+    workers: [{ workerId: "worker-1" }, { workerId: "worker-2" }],
+  };
+  const asPartner = (id, role) => ({ params: { id: "KC-1" }, user: { id, role, name: "Partner" } });
+
+  it("403s for a partner who is not on the job, and 404s for an unknown booking", async () => {
+    prismaMock.booking.findUnique.mockResolvedValueOnce(null);
+    const res404 = mockRes();
+    await dropJob(asPartner("driver-1", "driver"), res404);
+    expect(res404.status).toHaveBeenCalledWith(404);
+
+    prismaMock.booking.findUnique.mockResolvedValueOnce(job);
+    const res403 = mockRes();
+    await dropJob(asPartner("driver-9", "driver"), res403);
+    expect(res403.status).toHaveBeenCalledWith(403);
+
+    prismaMock.booking.findUnique.mockResolvedValueOnce(job);
+    const resW = mockRes();
+    await dropJob(asPartner("worker-9", "worker"), resW);
+    expect(resW.status).toHaveBeenCalledWith(403);
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses once the job has started", async () => {
+    prismaMock.booking.findUnique.mockResolvedValue({ ...job, status: "In_Progress" });
+    const res = mockRes();
+    await dropJob(asPartner("driver-1", "driver"), res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("frees a crew member's spot, blocks re-offering, keeps the job Assigned while others remain, and tells the customer and admins", async () => {
+    prismaMock.booking.findUnique.mockResolvedValue(job);
+    prismaMock.user.findMany.mockResolvedValue([{ id: "admin-1", phone: null }]);
+
+    const res = mockRes();
+    await dropJob(asPartner("worker-1", "worker"), res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(prismaMock.bookingWorker.deleteMany).toHaveBeenCalledWith({ where: { bookingId: "KC-1", workerId: "worker-1" } });
+    expect(prismaMock.bookingDecline.upsert).toHaveBeenCalled();
+    expect(prismaMock.booking.update).not.toHaveBeenCalled();
+    const notified = [
+      ...prismaMock.notification.create.mock.calls.map((c) => c[0].data.userId),
+      ...prismaMock.notification.createMany.mock.calls.flatMap((c) => c[0].data.map((n) => n.userId)),
+    ];
+    expect(notified).toEqual(expect.arrayContaining(["cust-1", "admin-1"]));
+  });
+
+  it("clears the driver (and their live location) when the driver drops out", async () => {
+    prismaMock.booking.findUnique.mockResolvedValue(job);
+    const res = mockRes();
+    await dropJob(asPartner("driver-1", "driver"), res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(prismaMock.booking.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "KC-1", driverId: "driver-1" },
+        data: expect.objectContaining({ driverId: null, driverLat: null }),
+      }),
+    );
+  });
+
+  it("puts the booking back to Confirmed when the last partner drops out", async () => {
+    prismaMock.booking.findUnique.mockResolvedValue({ ...job, driverId: null, workers: [{ workerId: "worker-1" }] });
+    const res = mockRes();
+    await dropJob(asPartner("worker-1", "worker"), res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(prismaMock.booking.update).toHaveBeenCalledWith({ where: { id: "KC-1" }, data: { status: "Confirmed" } });
   });
 });

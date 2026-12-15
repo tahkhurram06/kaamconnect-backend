@@ -535,6 +535,82 @@ const acceptJob = async (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 };
+// DROP OUT OF AN ACCEPTED JOB
+// A driver/crew member who accepted but can no longer do it steps back out.
+// Their spot reopens for other partners, they won't be offered this job again,
+// and the customer and admins are told so a replacement can be found. Not
+// allowed once the job has started: that has to go through an admin.
+const dropJob = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const isDriver = req.user.role === "driver";
+
+    const booking = await prisma.booking.findUnique({ where: { id }, include: { workers: true } });
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found" });
+    }
+
+    const onJob = isDriver
+      ? booking.driverId === req.user.id
+      : booking.workers.some((w) => w.workerId === req.user.id);
+    if (!onJob) {
+      return res.status(403).json({ message: "You are not assigned to this job" });
+    }
+    if (!["Pending", "Confirmed", "Assigned"].includes(booking.status)) {
+      return res.status(400).json({
+        message: "You can only drop out before the job starts. Contact support if you cannot finish it.",
+      });
+    }
+
+    const othersLeft = isDriver
+      ? booking.workers.length > 0
+      : Boolean(booking.driverId) || booking.workers.some((w) => w.workerId !== req.user.id);
+
+    await prisma.$transaction(async (tx) => {
+      if (isDriver) {
+        await tx.booking.updateMany({
+          where: { id, driverId: req.user.id },
+          data: { driverId: null, driverLat: null, driverLng: null, driverLocationAt: null },
+        });
+      } else {
+        await tx.bookingWorker.deleteMany({ where: { bookingId: id, workerId: req.user.id } });
+      }
+      // never offer the same job back to someone who dropped out of it
+      await tx.bookingDecline.upsert({
+        where: { bookingId_userId: { bookingId: id, userId: req.user.id } },
+        update: {},
+        create: { bookingId: id, userId: req.user.id },
+      });
+      // nobody left on the job: it is open again, not "Assigned"
+      if (!othersLeft && booking.status === "Assigned") {
+        await tx.booking.update({ where: { id }, data: { status: "Confirmed" } });
+      }
+    });
+
+    const who = isDriver ? "driver" : "crew member";
+    await notify(
+      booking.customerId,
+      "A partner dropped out",
+      `The ${who} on ${id} can no longer do the job. We are finding a replacement and will let you know.`,
+    );
+    const admins = await prisma.user.findMany({ where: { role: "admin" } });
+    if (admins.length) {
+      await prisma.notification.createMany({
+        data: admins.map((a) => ({
+          userId: a.id,
+          title: "Partner dropped out",
+          body: `${req.user.name || "A " + who} (${who}) dropped out of ${id}. It needs a replacement.`,
+        })),
+      });
+    }
+
+    res.status(200).json({ message: "You have dropped out of this job" });
+  } catch (error) {
+    console.error("DROP JOB ERROR:", error);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
 // REJECT JOB
 const rejectJob = async (req, res) => {
   try {
@@ -1019,6 +1095,7 @@ module.exports = {
   assignBooking,
   acceptJob,
   rejectJob,
+  dropJob,
   addTransport,
   rescheduleBooking,
   setBookingStatus,
