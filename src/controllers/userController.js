@@ -175,6 +175,7 @@ const deleteMyAccount = async (req, res) => {
       await tx.savedAddress.deleteMany({ where: { userId: user.id } });
       await tx.verification.deleteMany({ where: { userId: user.id } }); // CNIC, selfie, licence
       await tx.notification.deleteMany({ where: { userId: user.id } });
+      await tx.pushSubscription.deleteMany({ where: { userId: user.id } }); // stop alerts to their devices
       await tx.bookingDecline.deleteMany({ where: { userId: user.id } });
       await tx.user.update({
         where: { id: user.id },

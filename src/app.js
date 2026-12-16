@@ -10,6 +10,7 @@ const itemRoutes = require("./routes/itemRoutes");
 const verificationRoutes = require('./routes/verificationRoutes');
 const supportRoutes = require('./routes/supportRoutes');
 const publicRoutes = require('./routes/publicRoutes');
+const pushRoutes = require('./routes/pushRoutes');
 
 const app = express();
 
@@ -50,6 +51,7 @@ app.use("/api/items", itemRoutes);
 app.use('/api/verification', verificationRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/public', publicRoutes);
+app.use('/api/push', pushRoutes);
 
 // Safety net for anything that reaches here uncaught (every controller
 // already catches its own errors and responds, so this mainly covers

@@ -6,6 +6,7 @@ const { shapeItems } = require("../utils/items");
 const { haversineKm } = require("../utils/geo");
 const { notify, notifyMany } = require("../utils/notify");
 const { fmtDate, fmtTime, isValidTime } = require("../utils/when");
+const { alertPartnersOfJob } = require("../utils/jobAlerts");
 
 // matches the frontend's own area() (utils/format.js): the first comma-separated
 // segment of an address, e.g. "Block 13-D, Gulshan-e-Iqbal, Karachi" -> "Block 13-D"
@@ -263,15 +264,19 @@ const createBooking = async (req, res) => {
       where: { id: req.user.id },
     });
 
-    if (admins.length) {
-      await prisma.notification.createMany({
-        data: admins.map((a) => ({
-          userId: a.id,
-          title: "New booking",
-          body: `${id} from ${customer.name} needs review.`,
-        })),
-      });
-    }
+    await notifyMany(
+      admins.map((a) => a.id),
+      "New booking",
+      `${id} from ${customer.name} needs review.`,
+    );
+
+    // open job: tell the verified partners who could take it (not awaited, never throws)
+    alertPartnersOfJob(refreshed, {
+      driver: needsDriver(refreshed.servicesIds),
+      crew: refreshed.workersNeeded > 0,
+      title: "New job available",
+      areaOf: area,
+    });
 
     res.status(201).json({
       message: "Booking created",
@@ -594,15 +599,15 @@ const dropJob = async (req, res) => {
       `The ${who} on ${id} can no longer do the job. We are finding a replacement and will let you know.`,
     );
     const admins = await prisma.user.findMany({ where: { role: "admin" } });
-    if (admins.length) {
-      await prisma.notification.createMany({
-        data: admins.map((a) => ({
-          userId: a.id,
-          title: "Partner dropped out",
-          body: `${req.user.name || "A " + who} (${who}) dropped out of ${id}. It needs a replacement.`,
-        })),
-      });
-    }
+    await notifyMany(
+      admins.map((a) => a.id),
+      "Partner dropped out",
+      `${req.user.name || "A " + who} (${who}) dropped out of ${id}. It needs a replacement.`,
+    );
+
+    // the slot is open again: tell other eligible partners (the one who dropped
+    // out has a decline row, so they are not alerted about it)
+    alertPartnersOfJob(booking, { driver: isDriver, crew: !isDriver, title: "Job needs a replacement", areaOf: area });
 
     res.status(200).json({ message: "You have dropped out of this job" });
   } catch (error) {
@@ -839,15 +844,11 @@ const rescheduleBooking = async (req, res) => {
     await notifyMany(partnerIds, "Booking rescheduled", `${id} has moved to ${when}.`);
 
     const admins = await prisma.user.findMany({ where: { role: "admin" } });
-    if (admins.length) {
-      await prisma.notification.createMany({
-        data: admins.map((a) => ({
-          userId: a.id,
-          title: "Booking rescheduled",
-          body: `${id} has moved to ${when}.`,
-        })),
-      });
-    }
+    await notifyMany(
+      admins.map((a) => a.id),
+      "Booking rescheduled",
+      `${id} has moved to ${when}.`,
+    );
 
     res.status(200).json({ message: "Booking rescheduled", booking: withEstimate(updated) });
   } catch (error) {

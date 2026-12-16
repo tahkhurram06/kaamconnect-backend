@@ -96,6 +96,7 @@ model User {
   reviewsAbout Review[] @relation("ReviewTo")
 
   notifications Notification[]
+  pushSubscriptions PushSubscription[]
   complaints    Complaint[]
 
   createdAt DateTime @default(now())
@@ -246,6 +247,19 @@ model Notification {
   body      String
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
+}
+
+// One row per browser/device that turned on alerts. A user can have several.
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 model Complaint {
