@@ -19,6 +19,7 @@ function mockShape() {
       count: vi.fn(),
     },
     bookingDecline: { upsert: vi.fn(), deleteMany: vi.fn() },
+    extraCharge: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
     pushSubscription: { findMany: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
     bookingWorker: {
       findUnique: vi.fn(),

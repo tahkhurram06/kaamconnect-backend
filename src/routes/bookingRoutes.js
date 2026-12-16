@@ -18,6 +18,7 @@ const {
   addReview,
   getMyPartnerBookings,
 } = require("../controllers/bookingController");
+const { requestExtraCharge, respondToExtraCharge } = require("../controllers/extraChargeController");
 const { protect, authorize } = require("../middleware/authMiddleware");
 
 router.post("/", protect, authorize("customer"), createBooking);
@@ -38,6 +39,8 @@ router.post("/:id/assign", protect, authorize("admin"), assignBooking);
 router.post("/:id/accept", protect, authorize("worker", "driver"), acceptJob);
 router.post("/:id/decline", protect, authorize("worker", "driver"), rejectJob);
 router.post("/:id/drop", protect, authorize("worker", "driver"), dropJob);
+router.post("/:id/extra-charges", protect, authorize("worker", "driver"), requestExtraCharge);
+router.patch("/:id/extra-charges/:chargeId", protect, respondToExtraCharge);
 router.patch("/:id/transport", protect, authorize("customer"), addTransport);
 router.patch("/:id/reschedule", protect, authorize("customer"), rescheduleBooking);
 router.patch("/:id/status", protect, setBookingStatus);

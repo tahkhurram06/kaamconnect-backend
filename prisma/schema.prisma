@@ -51,6 +51,13 @@ enum ComplaintStatus {
   Resolved
 }
 
+enum ExtraChargeStatus {
+  Pending
+  Approved
+  Declined
+  Cancelled
+}
+
 enum PaymentStatus {
   Unpaid
   Paid
@@ -97,6 +104,7 @@ model User {
 
   notifications Notification[]
   pushSubscriptions PushSubscription[]
+  extraChargesRequested ExtraCharge[] @relation("ExtraChargeRequester")
   complaints    Complaint[]
 
   createdAt DateTime @default(now())
@@ -174,9 +182,28 @@ model Booking {
   workers      BookingWorker[]
   declined     BookingDecline[]
   reviews      Review[]
+  extraCharges ExtraCharge[]
 
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
+}
+
+// An extra amount a driver/crew member asks for on moving day (more stairs,
+// heavier items, waiting time...). It only counts towards what the customer
+// owes once the customer approves it in the app.
+model ExtraCharge {
+  id            String            @id @default(uuid())
+  bookingId     String
+  booking       Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  requestedById String
+  requestedBy   User              @relation("ExtraChargeRequester", fields: [requestedById], references: [id])
+  amount        Int
+  reason        String
+  status        ExtraChargeStatus @default(Pending)
+  createdAt     DateTime          @default(now())
+  respondedAt   DateTime?
+
+  @@index([bookingId])
 }
 
 model InventoryLine {

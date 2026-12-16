@@ -22,8 +22,15 @@ const needsWorkers = (services = []) => services.some((s) => WORKER_SERVICES.inc
 // always exists, and so its items carry a numeric stage + a single damage object
 function withEstimate(booking) {
   if (!booking) return booking;
+  // approved extra charges are added on top of the estimate; pending and
+  // declined ones never count towards what the customer owes
+  const extraTotal = (booking.extraCharges || [])
+    .filter((c) => c.status === "Approved")
+    .reduce((sum, c) => sum + c.amount, 0);
   return {
     ...booking,
+    extraTotal,
+    amountDue: booking.estimateTotal == null ? null : booking.estimateTotal + extraTotal,
     ...(booking.items && { items: shapeItems(booking.items) }),
     estimate: {
       lines: booking.estimateLines || [],
@@ -45,6 +52,10 @@ function withEstimates(bookings) {
 const bookingInclude = {
   inventory: true,
   items: true,
+  extraCharges: {
+    orderBy: { createdAt: "asc" },
+    include: { requestedBy: { select: { id: true, name: true } } },
+  },
   workers: {
     include: {
       worker: {
@@ -1105,4 +1116,6 @@ module.exports = {
   getAllBookings,
   addReview,
   getMyPartnerBookings,
+  withEstimate,
+  bookingInclude,
 };
