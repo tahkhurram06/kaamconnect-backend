@@ -44,6 +44,62 @@ describe("updateUser — phone number", () => {
   });
 });
 
+describe("updateUser — gender is locked once a partner is verified", () => {
+  const partner = { id: "u1", role: "worker" };
+  const stored = (over) => prismaMock.user.findUnique.mockResolvedValue({ role: "worker", gender: "female", verification: { status: "Verified" }, ...over });
+
+  it("refuses to change a verified partner's gender", async () => {
+    stored();
+    const res = mockRes();
+    await updateUser(req({ gender: "male" }, partner), res);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(prismaMock.user.update).not.toHaveBeenCalled();
+  });
+
+  it("allows saving the profile when the gender is unchanged (the form always sends it)", async () => {
+    stored();
+    const res = mockRes();
+    await updateUser(req({ gender: "female", name: "New Name" }, partner), res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("treats empty and missing gender as the same, so no false lock", async () => {
+    stored({ gender: null });
+    const res = mockRes();
+    await updateUser(req({ gender: "" }, partner), res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("lets a partner change gender before they are verified", async () => {
+    for (const status of ["Pending", "Rejected", "Not_Submitted", undefined]) {
+      stored({ verification: status ? { status } : null });
+      const res = mockRes();
+      await updateUser(req({ gender: "male" }, partner), res);
+      expect(res.status).toHaveBeenCalledWith(200);
+    }
+  });
+
+  it("does not lock customers", async () => {
+    stored({ role: "customer" });
+    const res = mockRes();
+    await updateUser(req({ gender: "male" }, { id: "u1", role: "customer" }), res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("lets an admin correct a verified partner's gender", async () => {
+    stored();
+    const res = mockRes();
+    await updateUser(req({ gender: "male" }, { id: "admin-1", role: "admin" }), res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+  });
+});
+
 describe("deleteMyAccount — self-service account deletion", () => {
   const hash = bcrypt.hashSync("right-password", 4);
   const stored = (role = "customer") => ({ id: "u1", role, passwordHash: hash });

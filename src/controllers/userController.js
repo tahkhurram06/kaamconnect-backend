@@ -27,6 +27,25 @@ const updateUser = async (req, res) => {
       }
     }
 
+    // Gender decides who can see and take women-only jobs, and an admin checks it
+    // against the partner's ID when verifying. Once verified it is fixed, so
+    // nobody can switch it afterwards to reach jobs meant for the other group.
+    // Admins can still correct a genuine mistake. (403, not 401: a 401 would log
+    // the user out in the frontend.)
+    if (gender !== undefined && req.user.role !== 'admin') {
+      const current = await prisma.user.findUnique({
+        where: { id },
+        select: { role: true, gender: true, verification: { select: { status: true } } },
+      });
+      const isPartner = current && (current.role === 'worker' || current.role === 'driver');
+      const changing = (current?.gender || '') !== (gender || '');
+      if (isPartner && changing && current.verification?.status === 'Verified') {
+        return res.status(403).json({
+          message: "Your gender can't be changed after verification. Please contact support if it is wrong.",
+        });
+      }
+    }
+
     const user = await prisma.user.update({
       where: { id },
       data: {
